@@ -16,7 +16,7 @@ const path = require('path');
 
 const WIKI_BASE = 'https://santi.huijiwiki.com';
 const API = `${WIKI_BASE}/api.php`;
-const OUTPUT = path.join(__dirname, '../public/data/search-index.json');
+const OUTPUT = path.join(__dirname, './data/search-index.json');
 
 // 类型判断关键词表
 const TYPE_MAP = [
