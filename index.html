@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三体 Wiki · 独立搜索</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<!-- Fuse.js 模糊搜索库 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fuse.js/7.0.0/fuse.min.js"></script>
+<style>
+/* ════════════════════════════════════════
+   CSS 变量 & 全局重置
+════════════════════════════════════════ */
+:root {
+  --bg:        #03050e;
+  --surface:   rgba(7,14,32,0.97);
+  --surface2:  rgba(12,22,48,0.8);
+  --border:    rgba(96,180,255,0.14);
+  --border2:   rgba(96,180,255,0.08);
+  --accent:    #60b4ff;
+  --accent-glow: rgba(96,180,255,0.18);
+  --text:      #d8ecff;
+  --text-dim:  rgba(180,215,255,0.55);
+  --text-faint:rgba(120,170,220,0.28);
+  --mono:      'Share Tech Mono', monospace;
+  --serif:     'Noto Serif SC', serif;
+  --radius:    3px;
+  --transition: 0.22s ease;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--serif);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ════════════════════════════════════════
+   星空背景
+════════════════════════════════════════ */
+#starfield {
+  position: fixed; inset: 0; z-index: 0;
+  pointer-events: none; overflow: hidden;
+}
+.star {
+  position: absolute; border-radius: 50%; background: #fff;
+  animation: twinkle var(--d) ease-in-out infinite;
+  opacity: 0;
+}
+@keyframes twinkle {
+  0%,100%{opacity:0;transform:scale(0.6)}
+  50%{opacity:var(--o);transform:scale(1.3)}
+}
+
+/* 扫描线 */
+.scanline {
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 3px,
+    rgba(0,20,60,0.06) 3px,
+    rgba(0,20,60,0.06) 4px
+  );
+}
+
+/* ════════════════════════════════════════
+   页面布局
+════════════════════════════════════════ */
+.page {
+  position: relative; z-index: 1;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0 24px 80px;
+}
+
+/* ════════════════════════════════════════
+   顶部 Hero 区
+════════════════════════════════════════ */
+.hero {
+  padding: 64px 0 40px;
+  text-align: center;
+}
+.hero-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  font-family: var(--mono);
+  font-size: 10px; color: rgba(96,180,255,0.5);
+  letter-spacing: 0.25em; text-transform: uppercase;
+  margin-bottom: 22px;
+  background: rgba(96,180,255,0.04);
+}
+.hero-badge-dot {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: #44ff99;
+  box-shadow: 0 0 6px #44ff99;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse{ 0%,100%{opacity:1}50%{opacity:0.4} }
+
+.hero-title {
+  font-size: clamp(28px, 5vw, 42px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: #eaf5ff;
+  text-shadow: 0 0 40px rgba(96,180,255,0.3);
+  margin-bottom: 10px;
+}
+.hero-sub {
+  font-family: var(--mono);
+  font-size: 12px; color: var(--text-faint);
+  letter-spacing: 0.18em;
+  margin-bottom: 36px;
+}
+
+/* ════════════════════════════════════════
+   搜索框
+════════════════════════════════════════ */
+.search-box {
+  position: relative;
+  max-width: 640px;
+  margin: 0 auto 20px;
+}
+
+.search-input-wrap {
+  position: relative;
+  display: flex; align-items: center;
+}
+.search-icon {
+  position: absolute; left: 18px;
+  color: rgba(96,180,255,0.35);
+  pointer-events: none;
+  display: flex;
+}
+.search-icon svg { width: 18px; height: 18px; }
+
+.search-input {
+  width: 100%;
+  padding: 18px 60px 18px 50px;
+  background: var(--surface);
+  border: 1px solid rgba(96,180,255,0.25);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: var(--serif);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  outline: none;
+  caret-color: var(--accent);
+  transition: border-color var(--transition), box-shadow var(--transition);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+}
+.search-input::placeholder { color: var(--text-faint); }
+.search-input:focus {
+  border-color: rgba(96,180,255,0.5);
+  box-shadow: 0 0 0 3px var(--accent-glow), 0 8px 32px rgba(0,0,0,0.5);
+}
+
+.search-clear {
+  position: absolute; right: 16px;
+  background: none; border: none;
+  color: rgba(96,180,255,0.35);
+  cursor: pointer; display: none;
+  padding: 4px; border-radius: 2px;
+  transition: color var(--transition);
+}
+.search-clear:hover { color: var(--accent); }
+.search-clear.show { display: flex; }
+.search-clear svg { width: 16px; height: 16px; }
+
+/* 快捷键提示 */
+.search-hint {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 10px; color: var(--text-faint);
+  letter-spacing: 0.1em;
+  margin-top: 8px;
+  padding-right: 4px;
+}
+.key-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid rgba(96,180,255,0.15);
+  border-radius: 2px;
+  background: rgba(96,180,255,0.04);
+  color: rgba(96,180,255,0.3);
+  font-size: 9px;
+  margin: 0 2px;
+}
+
+/* ════════════════════════════════════════
+   类型过滤栏
+════════════════════════════════════════ */
+.filter-bar {
+  display: flex; align-items: center; gap: 8px;
+  flex-wrap: wrap;
+  max-width: 640px;
+  margin: 0 auto 12px;
+}
+.filter-label {
+  font-family: var(--mono);
+  font-size: 10px; color: var(--text-faint);
+  letter-spacing: 0.2em; margin-right: 2px;
+  white-space: nowrap;
+}
+.filter-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 12px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid var(--border2);
+  border-radius: 20px;
+  color: var(--text-dim);
+  font-family: var(--serif);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all var(--transition);
+  white-space: nowrap;
+  user-select: none;
+}
+.filter-btn:hover {
+  border-color: rgba(96,180,255,0.35);
+  color: var(--text);
+  background: rgba(96,180,255,0.06);
+}
+.filter-btn.active {
+  background: rgba(96,180,255,0.12);
+  border-color: rgba(96,180,255,0.45);
+  color: #c8e8ff;
+  box-shadow: 0 0 10px rgba(96,180,255,0.1);
+}
+.filter-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--dot-color, #60b4ff);
+  flex-shrink: 0;
+}
+
+/* ════════════════════════════════════════
+   结果统计栏
+════════════════════════════════════════ */
+.result-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 0 2px;
+  min-height: 28px;
+}
+.result-count {
+  font-family: var(--mono);
+  font-size: 11px; color: var(--text-faint);
+  letter-spacing: 0.12em;
+}
+.result-count em { color: var(--accent); font-style: normal; }
+.sort-btns { display: flex; gap: 4px; }
+.sort-btn {
+  padding: 3px 10px;
+  background: none;
+  border: 1px solid var(--border2);
+  border-radius: 2px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px; letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.sort-btn:hover { border-color: var(--border); color: var(--text-dim); }
+.sort-btn.active { border-color: rgba(96,180,255,0.35); color: var(--accent); }
+
+/* ════════════════════════════════════════
+   结果列表
+════════════════════════════════════════ */
+#results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 结果卡片 */
+.result-card {
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  padding: 18px 22px;
+  cursor: pointer;
+  text-decoration: none;
+  display: block;
+  transition: border-color var(--transition), background var(--transition), transform var(--transition), box-shadow var(--transition);
+  position: relative;
+  overflow: hidden;
+  animation: card-in 0.3s ease both;
+}
+.result-card::before {
+  content: '';
+  position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
+  background: var(--card-accent, var(--accent));
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+.result-card:hover {
+  border-color: rgba(96,180,255,0.28);
+  background: rgba(12,24,52,0.9);
+  transform: translateX(3px);
+  box-shadow: 0 4px 20px rgba(0,0,0,0.4), -4px 0 20px rgba(96,180,255,0.04);
+}
+.result-card:hover::before { opacity: 1; }
+.result-card:nth-child(1) { animation-delay: 0ms }
+.result-card:nth-child(2) { animation-delay: 40ms }
+.result-card:nth-child(3) { animation-delay: 80ms }
+.result-card:nth-child(4) { animation-delay: 120ms }
+.result-card:nth-child(5) { animation-delay: 160ms }
+.result-card:nth-child(n+6) { animation-delay: 200ms }
+
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.card-header {
+  display: flex; align-items: flex-start; gap: 12px;
+  margin-bottom: 8px;
+}
+.card-title {
+  flex: 1;
+  font-size: 16px; font-weight: 600;
+  color: #e4f3ff;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+.card-title mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+}
+.card-type {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid currentColor;
+  border-radius: 20px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+.card-summary {
+  font-size: 13px;
+  color: var(--text-dim);
+  line-height: 1.75;
+  letter-spacing: 0.03em;
+  margin-bottom: 10px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.card-summary mark {
+  background: rgba(96,180,255,0.15);
+  color: #b8d8ff;
+  border-radius: 2px;
+  padding: 0 2px;
+}
+.card-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px;
+}
+.card-cats {
+  display: flex; flex-wrap: wrap; gap: 5px;
+}
+.card-cat {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-faint);
+  letter-spacing: 0.08em;
+}
+.card-cat::before { content: '#'; opacity: 0.5; }
+.card-arrow {
+  color: rgba(96,180,255,0.3);
+  font-family: var(--mono);
+  font-size: 12px;
+  transition: transform var(--transition), color var(--transition);
+}
+.result-card:hover .card-arrow { transform: translateX(4px); color: var(--accent); }
+
+/* ════════════════════════════════════════
+   空状态 / 初始状态
+════════════════════════════════════════ */
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+}
+.empty-icon {
+  font-size: 40px; margin-bottom: 16px; opacity: 0.4;
+  display: block;
+}
+.empty-title {
+  font-size: 16px; color: var(--text-dim);
+  margin-bottom: 8px; letter-spacing: 0.06em;
+}
+.empty-sub {
+  font-family: var(--mono);
+  font-size: 11px; color: var(--text-faint);
+  letter-spacing: 0.12em;
+}
+
+/* 热门词条（初始状态） */
+.hot-section {
+  margin-top: 48px;
+  max-width: 640px;
+  margin-left: auto; margin-right: auto;
+}
+.section-label {
+  font-family: var(--mono);
+  font-size: 10px; color: rgba(96,180,255,0.3);
+  letter-spacing: 0.25em; text-transform: uppercase;
+  margin-bottom: 14px;
+  display: flex; align-items: center; gap: 10px;
+}
+.section-label::after {
+  content: '';
+  flex: 1; height: 1px;
+  background: linear-gradient(90deg, rgba(96,180,255,0.15), transparent);
+}
+.hot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.hot-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  font-size: 13px;
+  cursor: pointer; text-decoration: none;
+  transition: all var(--transition);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hot-item:hover {
+  background: rgba(96,180,255,0.07);
+  border-color: rgba(96,180,255,0.3);
+  color: var(--text);
+}
+.hot-dot {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--dot-color, rgba(96,180,255,0.5));
+  flex-shrink: 0;
+}
+
+/* ════════════════════════════════════════
+   加载更多
+════════════════════════════════════════ */
+.load-more {
+  text-align: center;
+  margin-top: 24px;
+}
+.load-more-btn {
+  padding: 10px 28px;
+  background: rgba(96,180,255,0.06);
+  border: 1px solid rgba(96,180,255,0.2);
+  border-radius: 2px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px; letter-spacing: 0.15em;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.load-more-btn:hover {
+  background: rgba(96,180,255,0.12);
+  border-color: rgba(96,180,255,0.4);
+  color: var(--text);
+}
+
+/* ════════════════════════════════════════
+   响应式
+════════════════════════════════════════ */
+@media (max-width: 600px) {
+  .hero { padding: 40px 0 28px; }
+  .card-summary { -webkit-line-clamp: 3; }
+  .hot-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+}
+</style>
+</head>
+<body>
+
+<!-- 星空 -->
+<div id="starfield"></div>
+<div class="scanline"></div>
+
+<div class="page">
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-badge">
+      <span class="hero-badge-dot"></span>
+      三体 Wiki · 独立搜索系统
+    </div>
+    <h1 class="hero-title">搜索三体宇宙</h1>
+    <p class="hero-sub">THE THREE-BODY PROBLEM ENCYCLOPEDIA SEARCH</p>
+
+    <!-- 搜索框 -->
+    <div class="search-box">
+      <div class="search-input-wrap">
+        <span class="search-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </span>
+        <input
+          type="text"
+          class="search-input"
+          id="searchInput"
+          placeholder="搜索人物、概念、科技、事件……"
+          autocomplete="off"
+          spellcheck="false"
+          autofocus
+        />
+        <button class="search-clear" id="clearBtn" title="清空">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="search-hint">
+        <span class="key-badge">↑↓</span> 导航
+        <span class="key-badge">Enter</span> 跳转
+        <span class="key-badge">Esc</span> 清空
+      </div>
+    </div>
+
+    <!-- 类型过滤 -->
+    <div class="filter-bar" id="filterBar">
+      <span class="filter-label">筛选</span>
+      <button class="filter-btn active" data-type="全部">全部</button>
+      <button class="filter-btn" data-type="人物"   style="--dot-color:#60b4ff"><span class="filter-dot"></span>人物</button>
+      <button class="filter-btn" data-type="科技"   style="--dot-color:#a8ff78"><span class="filter-dot"></span>科技</button>
+      <button class="filter-btn" data-type="概念"   style="--dot-color:#ffd166"><span class="filter-dot"></span>概念</button>
+      <button class="filter-btn" data-type="组织"   style="--dot-color:#ff6b9d"><span class="filter-dot"></span>组织</button>
+      <button class="filter-btn" data-type="事件"   style="--dot-color:#c77dff"><span class="filter-dot"></span>事件</button>
+      <button class="filter-btn" data-type="地点"   style="--dot-color:#ff9a3c"><span class="filter-dot"></span>地点</button>
+      <button class="filter-btn" data-type="作品"   style="--dot-color:#64ffda"><span class="filter-dot"></span>作品</button>
+    </div>
+  </div>
+
+  <!-- 结果区 -->
+  <div id="mainContent">
+    <!-- 结果统计栏（有搜索词时显示） -->
+    <div class="result-bar" id="resultBar" style="display:none">
+      <span class="result-count" id="resultCount"></span>
+      <div class="sort-btns">
+        <button class="sort-btn active" data-sort="relevance">相关度</button>
+        <button class="sort-btn" data-sort="alpha">字母序</button>
+      </div>
+    </div>
+
+    <!-- 结果列表 -->
+    <div id="results"></div>
+
+    <!-- 加载更多 -->
+    <div class="load-more" id="loadMore" style="display:none">
+      <button class="load-more-btn" id="loadMoreBtn">加载更多结果</button>
+    </div>
+
+    <!-- 初始热门词条（无搜索时显示） -->
+    <div id="hotSection" class="hot-section">
+      <div class="section-label">热门词条</div>
+      <div class="hot-grid" id="hotGrid"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ══════════════════════════════════════
+   星空初始化
+══════════════════════════════════════ */
+(function(){
+  const sf = document.getElementById('starfield');
+  for(let i=0;i<180;i++){
+    const s=document.createElement('div');
+    s.className='star';
+    const sz=Math.random()*2.2+0.4;
+    s.style.cssText=`left:${Math.random()*100}%;top:${Math.random()*100}%;width:${sz}px;height:${sz}px;--d:${2+Math.random()*5}s;--o:${0.2+Math.random()*0.65};animation-delay:${Math.random()*7}s`;
+    sf.appendChild(s);
+  }
+})();
+
+/* ══════════════════════════════════════
+   数据加载 & Fuse 初始化
+══════════════════════════════════════ */
+const WIKI_BASE = 'https://santi.huijiwiki.com';
+let allItems = [];
+let fuse = null;
+let currentFilter = '全部';
+let currentSort = 'relevance';
+let currentPage = 1;
+const PAGE_SIZE = 12;
+
+// 热门词条（固定）
+const HOT_ITEMS = [
+  {title:'叶文洁', type:'人物', color:'#60b4ff', url:`${WIKI_BASE}/wiki/叶文洁`},
+  {title:'黑暗森林法则', type:'概念', color:'#ffd166', url:`${WIKI_BASE}/wiki/黑暗森林法则`},
+  {title:'罗辑', type:'人物', color:'#60b4ff', url:`${WIKI_BASE}/wiki/罗辑`},
+  {title:'智子', type:'科技', color:'#a8ff78', url:`${WIKI_BASE}/wiki/智子`},
+  {title:'水滴', type:'科技', color:'#a8ff78', url:`${WIKI_BASE}/wiki/水滴`},
+  {title:'程心', type:'人物', color:'#60b4ff', url:`${WIKI_BASE}/wiki/程心`},
+  {title:'二向箔', type:'科技', color:'#a8ff78', url:`${WIKI_BASE}/wiki/二向箔`},
+  {title:'面壁计划', type:'事件', color:'#c77dff', url:`${WIKI_BASE}/wiki/面壁计划`},
+  {title:'ETO', type:'组织', color:'#ff6b9d', url:`${WIKI_BASE}/wiki/地球三体组织`},
+  {title:'古筝行动', type:'事件', color:'#c77dff', url:`${WIKI_BASE}/wiki/古筝行动`},
+  {title:'执剑人', type:'概念', color:'#ffd166', url:`${WIKI_BASE}/wiki/执剑人`},
+  {title:'宇宙社会学', type:'概念', color:'#ffd166', url:`${WIKI_BASE}/wiki/宇宙社会学`},
+];
+
+async function loadIndex() {
+  try {
+    const res = await fetch('./data/search-index.json');
+    const data = await res.json();
+    allItems = data.items || [];
+  } catch(e) {
+    // fallback: 用内置精简数据（演示用）
+    allItems = FALLBACK_DATA;
+  }
+
+  fuse = new Fuse(allItems, {
+    keys: [
+      { name: 'title',      weight: 0.6 },
+      { name: 'summary',    weight: 0.25 },
+      { name: 'categories', weight: 0.15 },
+    ],
+    includeScore: true,
+    includeMatches: true,
+    threshold: 0.45,
+    minMatchCharLength: 1,
+    ignoreLocation: true,
+  });
+
+  renderHotSection();
+}
+
+/* ══════════════════════════════════════
+   热门词条渲染
+══════════════════════════════════════ */
+function renderHotSection() {
+  const grid = document.getElementById('hotGrid');
+  grid.innerHTML = HOT_ITEMS.map(item => `
+    <a class="hot-item" href="${item.url}" target="_blank" style="--dot-color:${item.color}">
+      <span class="hot-dot"></span>${item.title}
+    </a>
+  `).join('');
+}
+
+/* ══════════════════════════════════════
+   高亮关键词
+══════════════════════════════════════ */
+function highlight(text, matches, key) {
+  if (!matches || !text) return escHtml(text || '');
+  const m = matches.find(m => m.key === key);
+  if (!m || !m.indices?.length) return escHtml(text);
+
+  let result = '';
+  let cursor = 0;
+  const sorted = [...m.indices].sort((a,b) => a[0]-b[0]);
+  for (const [s, e] of sorted) {
+    result += escHtml(text.slice(cursor, s));
+    result += `<mark>${escHtml(text.slice(s, e+1))}</mark>`;
+    cursor = e + 1;
+  }
+  result += escHtml(text.slice(cursor));
+  return result;
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+/* ══════════════════════════════════════
+   渲染卡片
+══════════════════════════════════════ */
+function renderCard(item, matches) {
+  const titleHtml = matches
+    ? highlight(item.title, matches, 'title')
+    : escHtml(item.title);
+  const summaryHtml = matches
+    ? highlight((item.summary||'').slice(0,160), matches, 'summary')
+    : escHtml((item.summary||'').slice(0,160));
+
+  const cats = (item.categories || []).slice(0,3)
+    .map(c => `<span class="card-cat">${escHtml(c)}</span>`).join('');
+
+  return `
+    <a class="result-card" href="${item.url}" target="_blank"
+       style="--card-accent:${item.typeColor||'#60b4ff'}">
+      <div class="card-header">
+        <div class="card-title">${titleHtml}</div>
+        <span class="card-type" style="color:${item.typeColor||'#60b4ff'}">${escHtml(item.type||'词条')}</span>
+      </div>
+      ${summaryHtml ? `<div class="card-summary">${summaryHtml}${item.summary && item.summary.length>160?'…':''}</div>` : ''}
+      <div class="card-footer">
+        <div class="card-cats">${cats}</div>
+        <span class="card-arrow">→</span>
+      </div>
+    </a>
+  `;
+}
+
+/* ══════════════════════════════════════
+   执行搜索
+══════════════════════════════════════ */
+let lastResults = [];
+
+function doSearch(query) {
+  if (!fuse) return;
+  const q = query.trim();
+
+  // 重置分页
+  currentPage = 1;
+
+  if (!q) {
+    // 无输入：隐藏结果，显示热门
+    document.getElementById('resultBar').style.display = 'none';
+    document.getElementById('results').innerHTML = '';
+    document.getElementById('loadMore').style.display = 'none';
+    document.getElementById('hotSection').style.display = '';
+    lastResults = [];
+    return;
+  }
+
+  // 隐藏热门
+  document.getElementById('hotSection').style.display = 'none';
+
+  let results;
+  if (q.length <= 1) {
+    // 单字符：精确前缀匹配
+    results = allItems
+      .filter(item => item.title.startsWith(q) || item.title.includes(q))
+      .map(item => ({ item, matches: null, score: 0 }));
+  } else {
+    results = fuse.search(q);
+  }
+
+  // 按类型过滤
+  if (currentFilter !== '全部') {
+    results = results.filter(r => r.item.type === currentFilter);
+  }
+
+  // 排序
+  if (currentSort === 'alpha') {
+    results.sort((a,b) => a.item.title.localeCompare(b.item.title, 'zh'));
+  }
+  // relevance 已由 Fuse 排好
+
+  lastResults = results;
+  renderResults(results, q);
+}
+
+function renderResults(results, q) {
+  const total = results.length;
+  const page = results.slice(0, currentPage * PAGE_SIZE);
+
+  // 统计栏
+  const bar = document.getElementById('resultBar');
+  bar.style.display = 'flex';
+  const countEl = document.getElementById('resultCount');
+  countEl.innerHTML = total > 0
+    ? `找到 <em>${total}</em> 条关于 "<em>${escHtml(q||'')}</em>" 的结果`
+    : `未找到 "<em>${escHtml(q||'')}</em>" 的相关结果`;
+
+  // 卡片列表
+  const container = document.getElementById('results');
+  if (total === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <span class="empty-icon">◎</span>
+        <p class="empty-title">没有找到匹配的词条</p>
+        <p class="empty-sub">// 尝试其他关键词，或浏览分类标签</p>
+      </div>`;
+    document.getElementById('loadMore').style.display = 'none';
+    return;
+  }
+
+  container.innerHTML = page.map(r => renderCard(r.item, r.matches)).join('');
+
+  // 加载更多
+  const loadMore = document.getElementById('loadMore');
+  if (total > currentPage * PAGE_SIZE) {
+    loadMore.style.display = 'block';
+  } else {
+    loadMore.style.display = 'none';
+  }
+}
+
+/* ══════════════════════════════════════
+   事件绑定
+══════════════════════════════════════ */
+const input = document.getElementById('searchInput');
+const clearBtn = document.getElementById('clearBtn');
+
+// 防抖搜索
+let debounce;
+input.addEventListener('input', () => {
+  const q = input.value;
+  clearBtn.classList.toggle('show', q.length > 0);
+  clearTimeout(debounce);
+  debounce = setTimeout(() => doSearch(q), 180);
+});
+
+// Esc 清空
+input.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    input.value = '';
+    clearBtn.classList.remove('show');
+    doSearch('');
+    input.blur();
+  }
+});
+
+// 清空按钮
+clearBtn.addEventListener('click', () => {
+  input.value = '';
+  clearBtn.classList.remove('show');
+  doSearch('');
+  input.focus();
+});
+
+// 类型过滤
+document.getElementById('filterBar').addEventListener('click', e => {
+  const btn = e.target.closest('.filter-btn');
+  if (!btn) return;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentFilter = btn.dataset.type;
+  doSearch(input.value);
+});
+
+// 排序切换
+document.querySelectorAll('.sort-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentSort = btn.dataset.sort;
+    doSearch(input.value);
+  });
+});
+
+// 加载更多
+document.getElementById('loadMoreBtn').addEventListener('click', () => {
+  currentPage++;
+  renderResults(lastResults, input.value);
+});
+
+/* ══════════════════════════════════════
+   键盘导航（结果卡片）
+══════════════════════════════════════ */
+let focusedIdx = -1;
+input.addEventListener('keydown', e => {
+  const cards = document.querySelectorAll('.result-card');
+  if (!cards.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    focusedIdx = Math.min(focusedIdx + 1, cards.length - 1);
+    cards[focusedIdx].focus();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (focusedIdx <= 0) { focusedIdx = -1; input.focus(); }
+    else { focusedIdx--; cards[focusedIdx].focus(); }
+  }
+});
+document.getElementById('results').addEventListener('keydown', e => {
+  const cards = [...document.querySelectorAll('.result-card')];
+  const idx = cards.indexOf(document.activeElement);
+  if (idx === -1) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); cards[Math.min(idx+1, cards.length-1)]?.focus(); }
+  if (e.key === 'ArrowUp') { e.preventDefault(); if(idx===0){ focusedIdx=-1; input.focus(); } else cards[idx-1].focus(); }
+});
+
+/* ══════════════════════════════════════
+   Fallback 内置数据（fetch 失败时使用）
+══════════════════════════════════════ */
+const FALLBACK_DATA = [
+  {id:1,title:"叶文洁",url:"https://santi.huijiwiki.com/wiki/叶文洁",summary:"物理学家，清华大学无线电系毕业。文化大革命期间下放至红岸基地，向三体世界发射了第一条主动联络信号，引发三体危机。",categories:["人物","科学家","红岸基地"],type:"人物",typeColor:"#60b4ff"},
+  {id:2,title:"罗辑",url:"https://santi.huijiwiki.com/wiki/罗辑",summary:"社会学家、天文学家，面壁计划四位面壁者之一。他破解了黑暗森林法则，建立了长达两百余年的威慑体系，担任执剑人。",categories:["人物","面壁者","执剑人"],type:"人物",typeColor:"#60b4ff"},
+  {id:3,title:"程心",url:"https://santi.huijiwiki.com/wiki/程心",summary:"航天工程师，《死神永生》主角。曾任执剑人，以人道主义著称，多次面临文明存亡的关键抉择。",categories:["人物","执剑人"],type:"人物",typeColor:"#60b4ff"},
+  {id:4,title:"汪淼",url:"https://santi.huijiwiki.com/wiki/汪淼",summary:"纳米材料科学家，《三体》第一部视角人物，与警察史强共同调查针对科学家的神秘死亡事件。",categories:["人物","科学家"],type:"人物",typeColor:"#60b4ff"},
+  {id:5,title:"史强",url:"https://santi.huijiwiki.com/wiki/史强",summary:"绰号"大史"，警察，粗犷务实。汪淼调查三体组织的搭档，后成为危机应对的重要干将。",categories:["人物","警察"],type:"人物",typeColor:"#60b4ff"},
+  {id:6,title:"章北海",url:"https://santi.huijiwiki.com/wiki/章北海",summary:"中国人民解放军海军少将，后入太空军。有强烈目标感的未来主义者，为太空舰队建设铺路。",categories:["人物","军人","太空军"],type:"人物",typeColor:"#60b4ff"},
+  {id:7,title:"云天明",url:"https://santi.huijiwiki.com/wiki/云天明",summary:"因患癌症被安乐死，大脑被送往三体舰队。后通过隐晦童话传递关键情报，是连接人类与三体的特殊存在。",categories:["人物","情报人员"],type:"人物",typeColor:"#60b4ff"},
+  {id:8,title:"托马斯·维德",url:"https://santi.huijiwiki.com/wiki/托马斯·维德",summary:"PDC官员、星环集团CEO，彻底的目的主义者，其信条为"前进！前进！不择手段地前进！"",categories:["人物","星环集团"],type:"人物",typeColor:"#60b4ff"},
+  {id:9,title:"黑暗森林法则",url:"https://santi.huijiwiki.com/wiki/黑暗森林法则",summary:"罗辑提出的宇宙社会学定理。宇宙是黑暗森林，每个文明都是带枪的猎人，一旦发现其他文明必然消灭，因为猜疑链与技术爆炸使共存无法保证。",categories:["概念","宇宙社会学"],type:"概念",typeColor:"#ffd166"},
+  {id:10,title:"智子",url:"https://santi.huijiwiki.com/wiki/智子",summary:"三体文明将质子展开在高维空间蚀刻电路制成的超级计算机，可超光速通信，潜伏地球监视人类，封锁了地球基础物理学发展。",categories:["科技","质子","三体"],type:"科技",typeColor:"#a8ff78"},
+  {id:11,title:"水滴",url:"https://santi.huijiwiki.com/wiki/水滴",summary:"三体文明探测器，由强相互作用力材料制成，表面绝对光滑，几乎不可摧毁。在黑暗战役中摧毁人类两千艘战舰。",categories:["科技","武器","三体"],type:"科技",typeColor:"#a8ff78"},
+  {id:12,title:"二向箔",url:"https://santi.huijiwiki.com/wiki/二向箔",summary:"可将三维空间降维至二维的终极武器。太阳系被歌者文明投掷的二向箔降维，在极短时间内坍塌为二维画卷。",categories:["科技","武器","降维"],type:"科技",typeColor:"#a8ff78"},
+  {id:13,title:"面壁计划",url:"https://santi.huijiwiki.com/wiki/面壁计划",summary:"联合国发起的秘密战略计划，授权四位面壁者几乎无限的权力对抗三体入侵，无需向任何人解释行动。",categories:["事件","计划","联合国"],type:"事件",typeColor:"#c77dff"},
+  {id:14,title:"古筝行动",url:"https://santi.huijiwiki.com/wiki/古筝行动",summary:"针对"审判日"号叛逃油轮的秘密军事行动，利用纳米飞线在巴拿马运河切割船只，消灭ETO高层。",categories:["事件","军事"],type:"事件",typeColor:"#c77dff"},
+  {id:15,title:"宇宙社会学",url:"https://santi.huijiwiki.com/wiki/宇宙社会学",summary:"叶文洁提出、罗辑深化的学科，研究宇宙文明交互规律。两条公理：文明不断扩张，生存资源有限。",categories:["概念","学科"],type:"概念",typeColor:"#ffd166"},
+  {id:16,title:"地球三体组织",url:"https://santi.huijiwiki.com/wiki/地球三体组织",summary:"ETO，信奉三体文明的秘密组织，分为降临派、拯救派、控制派三大派别，是《三体》第一部的核心反派组织。",categories:["组织","ETO"],type:"组织",typeColor:"#ff6b9d"},
+  {id:17,title:"红岸基地",url:"https://santi.huijiwiki.com/wiki/红岸基地",summary:"中国文化大革命期间秘密建立的太空通信站。叶文洁在此向三体世界发射了第一条主动联络信号。",categories:["地点","基地"],type:"地点",typeColor:"#ff9a3c"},
+  {id:18,title:"曲率驱动",url:"https://santi.huijiwiki.com/wiki/曲率驱动",summary:"通过弯曲飞船周围空间实现超光速推进的技术。光速飞船尾迹会暴露太阳系坐标，引发安全危机。",categories:["科技","飞行技术"],type:"科技",typeColor:"#a8ff78"},
+  {id:19,title:"降维打击",url:"https://santi.huijiwiki.com/wiki/降维打击",summary:"高维文明对低维文明的终极手段，通过降低目标所在空间维度来摧毁文明，二向箔是其典型武器。",categories:["概念","科技","武器"],type:"概念",typeColor:"#ffd166"},
+  {id:20,title:"执剑人",url:"https://santi.huijiwiki.com/wiki/执剑人",summary:"掌握引力波天线发射开关的特殊职务，通过威胁广播三体坐标维持相互毁灭式威慑。先后由罗辑和程心担任。",categories:["概念","威慑"],type:"概念",typeColor:"#ffd166"},
+];
+
+/* ══════════════════════════════════════
+   启动
+══════════════════════════════════════ */
+loadIndex();
+</script>
+</body>
+</html>
