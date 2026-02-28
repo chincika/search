@@ -1,0 +1,35 @@
+name: 自动更新三体搜索索引
+
+on:
+  schedule:
+    - cron: '0 0 * * 1' # 每周一凌晨自动运行
+  workflow_dispatch:      # 开启手动触发按钮
+
+permissions:
+  contents: write         # 允许脚本把生成的索引写回仓库
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: 生成索引文件
+        run: |
+          # 确保输出目录存在 (脚本里写的是 ../public/data/，根据你目前的根目录结构需要创建它)
+          mkdir -p public/data
+          node build-index.js
+
+      - name: 提交并推送
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/data/search-index.json
+          git commit -m "chore: 自动同步 Wiki 最新词条 [skip ci]" || echo "无变动"
+          git push
